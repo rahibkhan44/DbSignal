@@ -225,7 +225,7 @@ public sealed class StartingPositionTests
         });
 
         await second.StartAsync();
-        await CompletesAsync(handled.Task, TimeSpan.FromSeconds(2));
+        await handled.Task.CompletesWithinAsync(TimeSpan.FromSeconds(2));
         await second.StopAsync();
         return seen;
     }
@@ -253,18 +253,5 @@ public sealed class StartingPositionTests
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private static async Task Within(Task task, string because) =>
-        (await CompletesAsync(task, Patience)).Should().BeTrue(because);
-
-    private static async Task<bool> CompletesAsync(Task task, TimeSpan patience)
-    {
-        try
-        {
-            await task.WaitAsync(patience);
-            return true;
-        }
-        catch (TimeoutException)
-        {
-            return false;
-        }
-    }
+        (await task.CompletesWithinAsync(Patience)).Should().BeTrue(because);
 }

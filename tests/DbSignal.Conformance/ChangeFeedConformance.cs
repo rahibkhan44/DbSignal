@@ -276,8 +276,8 @@ public abstract class ChangeFeedConformance
 
         cts.Cancel();
 
-        var finished = await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(5)));
-        finished.Should().Be(run, "the feed must observe its cancellation token");
+        var stop = async () => await run.WaitAsync(TimeSpan.FromSeconds(5));
+        await stop.Should().NotThrowAsync("the feed must observe its cancellation token");
     }
 
     // ── Harness ─────────────────────────────────────────────────────────────────

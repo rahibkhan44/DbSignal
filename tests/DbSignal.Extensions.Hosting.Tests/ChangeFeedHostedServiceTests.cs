@@ -111,12 +111,12 @@ public sealed class ChangeFeedHostedServiceTests
             store);
 
         await host.StartAsync();
-        var completed = await Task.WhenAny(attempted.Task, Task.Delay(Patience));
+        var completed = await attempted.Task.CompletesWithinAsync(Patience);
         await host.StopAsync();
 
         // At-least-once means a failed batch must be seen again, not silently skipped.
         // Advancing the checkpoint here would turn every handler bug into data loss.
-        completed.Should().BeSameAs(attempted.Task, "the handler should have been given the batch");
+        completed.Should().BeTrue("the handler should have been given the batch");
 
         var saved = await store.LoadAsync("default");
         saved.Should().BeNull();
@@ -158,10 +158,10 @@ public sealed class ChangeFeedHostedServiceTests
             store);
 
         await host.StartAsync();
-        var completed = await Task.WhenAny(redelivered.Task, Task.Delay(Patience));
+        var completed = await redelivered.Task.CompletesWithinAsync(Patience);
         await host.StopAsync();
 
-        completed.Should().BeSameAs(redelivered.Task, "a rejected batch must be offered again");
+        completed.Should().BeTrue("a rejected batch must be offered again");
         seen.Should().NotContain("cp-2", "the stream is held at the batch that was never accepted");
         (await store.LoadAsync("default")).Should().BeNull("no batch has been accepted yet");
     }
@@ -194,10 +194,10 @@ public sealed class ChangeFeedHostedServiceTests
             store);
 
         await host.StartAsync();
-        var completed = await Task.WhenAny(store.Reached, Task.Delay(Patience));
+        var completed = await store.Reached.CompletesWithinAsync(Patience);
         await host.StopAsync();
 
-        completed.Should().BeSameAs(store.Reached, "the stream should have moved on after the retry");
+        completed.Should().BeTrue("the stream should have moved on after the retry");
         seen.Should().Equal("cp-1", "cp-1", "cp-2");
 
         var saved = await store.LoadAsync("default");
@@ -276,10 +276,10 @@ public sealed class ChangeFeedHostedServiceTests
             }));
 
         await host.StartAsync();
-        var completed = await Task.WhenAny(handled.Task, Task.Delay(Patience));
+        var completed = await handled.Task.CompletesWithinAsync(Patience);
         await host.StopAsync();
 
-        completed.Should().BeSameAs(handled.Task, "the service should recover from a faulted feed");
+        completed.Should().BeTrue("the service should recover from a faulted feed");
         attempts.Should().BeGreaterThan(1);
     }
 
