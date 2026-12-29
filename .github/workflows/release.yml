@@ -86,6 +86,11 @@ jobs:
             exit 0
           fi
 
+          # An annotated tag records who made it, and a fresh runner has no identity set.
+          # 1.1.0 reached nuget.org and then failed here.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
           git tag -a "v$VERSION" -m "v$VERSION"
           git push origin "v$VERSION"
 
