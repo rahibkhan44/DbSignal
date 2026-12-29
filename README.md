@@ -157,6 +157,9 @@ and watch the console react.
 that batch, so **handlers must be idempotent**. Exactly-once is not achievable across
 these mechanisms and claiming it would be a lie.
 
+To keep that promise when the application itself restarts, supply a checkpoint store that
+survives it with `UseCheckpointStore<T>()`. The default one is in memory.
+
 ## Not in scope
 
 - **Transformation, routing, sinks.** This reports changes; it is not an ETL pipeline.

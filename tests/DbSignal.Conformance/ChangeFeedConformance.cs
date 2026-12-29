@@ -213,6 +213,38 @@ public abstract class ChangeFeedConformance
             "a non-durable feed has no history to replay, so an old checkpoint must not produce phantom batches");
     }
 
+    /// <summary>
+    /// A durable feed can turn "now" into a position that still works later. Without this, a
+    /// restart before the first handled batch has nowhere to resume from and loses changes.
+    /// </summary>
+    [SkippableFact]
+    public async Task Durable_feeds_deliver_changes_made_after_a_reported_position()
+    {
+        Skip.IfNot(await IsAvailableAsync(), $"{DatabaseDescription} is not available on this machine.");
+
+        await using var feed = await CreateFeedAsync();
+
+        if (!feed.Capabilities.DurableAcrossRestart)
+        {
+            return; // there is no history to resume into, so there is no position to report
+        }
+
+        var positioned = feed.Should().BeAssignableTo<IPositionedChangeFeed>(
+            "a feed that can resume must be able to say where it is").Subject;
+
+        var position = await positioned.GetCurrentPositionAsync();
+        position.IsNow.Should().BeFalse("\"now\" is a request, not a position that can be stored");
+        position.IsBeginning.Should().BeFalse();
+
+        // Nothing is reading yet. This is the write a restart would otherwise skip.
+        await WriteAsForeignApplicationAsync();
+
+        using var cts = new CancellationTokenSource(DetectionTimeout);
+        var batch = await ReadFirstBatchAsync(feed, cts.Token, position);
+
+        batch.Should().NotBeNull("the write came after the reported position");
+    }
+
     // ── Lifecycle ───────────────────────────────────────────────────────────────
 
     /// <summary>

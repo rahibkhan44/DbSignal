@@ -16,6 +16,11 @@ namespace DbSignal.Hosting;
 /// data loss, which is the failure a change-notification library least gets forgiven for.
 /// </para>
 /// <para>
+/// The one exception is the starting position, which is saved before anything is read. It
+/// claims nothing was handled, only where reading began. Without it, a restart before the
+/// first handled batch would start from a later "now" and skip what came between.
+/// </para>
+/// <para>
 /// Handlers are resolved from a fresh scope per batch, so scoped services — a DbContext, a
 /// unit of work — behave as they would in a web request.
 /// </para>
@@ -76,8 +81,21 @@ internal sealed partial class ChangeFeedHostedService : BackgroundService
                 // restart from the present rather than silently delivering nothing.
                 LogResyncRequired(ex);
 
-                await _checkpoints.SaveAsync(_options.CheckpointKey, Checkpoint.Now, CancellationToken.None)
-                                  .ConfigureAwait(false);
+                try
+                {
+                    // Fixed here, before the delay below, so changes made during that delay
+                    // are still delivered.
+                    await SaveCurrentPositionAsync(stoppingToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (Exception positionError)
+                {
+                    // The expired checkpoint is still stored, so the next pass lands here again.
+                    LogFaulted(positionError, delay);
+                }
             }
             catch (Exception ex)
             {
@@ -110,6 +128,14 @@ internal sealed partial class ChangeFeedHostedService : BackgroundService
             ? saved
             : _options.StartAt;
 
+        // "Now" is a later moment every time it is read. Fix it once and store it, or a
+        // restart before the first handled batch skips everything in between. A feed that
+        // cannot report its position has nothing worth storing yet.
+        if (from.IsNow && _feed.Capabilities.DurableAcrossRestart && _feed is IPositionedChangeFeed)
+        {
+            from = await SaveCurrentPositionAsync(ct).ConfigureAwait(false);
+        }
+
         await foreach (var batch in _feed.ReadAsync(from, ct).ConfigureAwait(false))
         {
             await DeliverAsync(batch, ct).ConfigureAwait(false);
@@ -120,6 +146,21 @@ internal sealed partial class ChangeFeedHostedService : BackgroundService
                                   .ConfigureAwait(false);
             }
         }
+    }
+
+    /// <summary>
+    /// Stores where the feed is now, and returns it. A feed that cannot report its position
+    /// stores <see cref="Checkpoint.Now"/>, which only clears an expired checkpoint: it protects
+    /// nothing until a batch is handled.
+    /// </summary>
+    private async Task<Checkpoint> SaveCurrentPositionAsync(CancellationToken ct)
+    {
+        var position = _feed is IPositionedChangeFeed positioned
+            ? await positioned.GetCurrentPositionAsync(ct).ConfigureAwait(false)
+            : Checkpoint.Now;
+
+        await _checkpoints.SaveAsync(_options.CheckpointKey, position, ct).ConfigureAwait(false);
+        return position;
     }
 
     /// <summary>

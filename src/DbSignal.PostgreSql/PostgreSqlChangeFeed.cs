@@ -29,7 +29,7 @@ namespace DbSignal.PostgreSql;
 /// checks and fails with a message naming the gap rather than streaming nothing forever.
 /// </para>
 /// </remarks>
-public sealed class PostgreSqlChangeFeed : IChangeFeed
+public sealed class PostgreSqlChangeFeed : IPositionedChangeFeed
 {
     private readonly string _connectionString;
     private readonly IReadOnlyList<PublishedTable> _tables;
@@ -101,6 +101,17 @@ public sealed class PostgreSqlChangeFeed : IChangeFeed
         SurvivesDowntime: true,
         FiltersOwnWrites: false,
         RequiresProvisioning: true);
+
+    /// <inheritdoc />
+    public async Task<Checkpoint> GetCurrentPositionAsync(CancellationToken ct = default)
+    {
+        // The slot has to exist first: a position is only useful while something holds the WAL
+        // after it.
+        await AssertProvisionedAsync(ct).ConfigureAwait(false);
+
+        var current = await ReadCurrentLsnAsync(ct).ConfigureAwait(false);
+        return new Checkpoint(current.ToString());
+    }
 
     /// <inheritdoc />
     /// <remarks>
@@ -197,14 +208,19 @@ public sealed class PostgreSqlChangeFeed : IChangeFeed
                     break;
             }
 
-            // Acknowledge before yielding. The server keeps every WAL segment this slot has
-            // not confirmed, so a feed that never acknowledges eventually fills the disk.
-            connection.SetReplicationStatus(message.WalEnd);
-
             if (batch is not null)
             {
                 yield return batch;
             }
+
+            // Acknowledge only after the consumer comes back for more, which is what says it is
+            // finished with the batch. The server never resends what a slot has confirmed, even
+            // to a reader asking for an older position, so confirming a batch that is still
+            // being handled would lose it if the process stopped there.
+            //
+            // It must still happen for every message: the server keeps every WAL segment this
+            // slot has not confirmed, so a feed that never acknowledges eventually fills the disk.
+            connection.SetReplicationStatus(message.WalEnd);
         }
     }
 
@@ -252,13 +268,7 @@ public sealed class PostgreSqlChangeFeed : IChangeFeed
 
         if (from.IsNow)
         {
-            await using var connection = new NpgsqlConnection(_connectionString);
-            await connection.OpenAsync(ct).ConfigureAwait(false);
-            await using var command = connection.CreateCommand();
-            command.CommandText = "SELECT pg_current_wal_lsn();";
-
-            var current = await command.ExecuteScalarAsync(ct).ConfigureAwait(false);
-            return (NpgsqlLogSequenceNumber)current!;
+            return await ReadCurrentLsnAsync(ct).ConfigureAwait(false);
         }
 
         try
@@ -272,6 +282,17 @@ public sealed class PostgreSqlChangeFeed : IChangeFeed
                 "Checkpoints are provider-specific and cannot be shared between providers.",
                 ex);
         }
+    }
+
+    private async Task<NpgsqlLogSequenceNumber> ReadCurrentLsnAsync(CancellationToken ct)
+    {
+        await using var connection = new NpgsqlConnection(_connectionString);
+        await connection.OpenAsync(ct).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT pg_current_wal_lsn();";
+
+        var current = await command.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        return (NpgsqlLogSequenceNumber)current!;
     }
 
     /// <summary>

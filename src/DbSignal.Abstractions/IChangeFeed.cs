@@ -33,7 +33,9 @@ public interface IChangeFeed : IAsyncDisposable
     /// </summary>
     /// <param name="from">
     /// Where to resume. Use <see cref="Checkpoint.Now"/> for "only changes from here on" —
-    /// the right default for a cache or a screen.
+    /// the right default for a cache or a screen. To survive a restart before the first batch,
+    /// store the result of <see cref="IPositionedChangeFeed.GetCurrentPositionAsync"/> and
+    /// start from that instead.
     /// </param>
     /// <param name="ct">Stops the stream.</param>
     /// <returns>Batches, in order. Each carries the checkpoint that follows it.</returns>
@@ -57,7 +59,8 @@ public interface ICheckpointStore
     Task<Checkpoint?> LoadAsync(string key, CancellationToken ct = default);
 
     /// <summary>
-    /// Stores a checkpoint. Call only <em>after</em> the batch has been handled.
+    /// Stores a checkpoint. Call only <em>after</em> the batch has been handled, or once
+    /// before the first read to record the starting position.
     /// </summary>
     /// <param name="key">Identifies the feed.</param>
     /// <param name="checkpoint">The position to resume from next time.</param>

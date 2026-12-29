@@ -228,6 +228,42 @@ public sealed class PostgreSqlChangeFeedTests
     }
 
     /// <summary>
+    /// A slot never resends what it has confirmed, even to a reader asking for an older
+    /// position. So a batch must not be confirmed while its consumer still has it, or a crash
+    /// at that moment loses it whatever the checkpoint store says.
+    /// </summary>
+    [SkippableFact]
+    public async Task Sends_a_batch_again_when_its_consumer_stopped_before_finishing_it()
+    {
+        RequireServer();
+
+        Checkpoint position;
+
+        await using (var first = Feed())
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+            position = await first.GetCurrentPositionAsync(cts.Token);
+            await _fixture.Database.InsertProductAsync("Never finished");
+
+            await using var batches = first.ReadAsync(position, cts.Token).GetAsyncEnumerator(cts.Token);
+            (await batches.MoveNextAsync()).Should().BeTrue();
+
+            // Npgsql reports the confirmed position every 10 seconds. Hold the batch for longer
+            // than that, as a slow or failing handler would, and never ask for the next one.
+            await Task.Delay(TimeSpan.FromSeconds(12), CancellationToken.None);
+        }
+
+        await using var second = Feed();
+        using var resumeCts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+
+        var again = await ReadUntilAsync(second, _ => true, position, resumeCts.Token);
+
+        again.Should().NotBeNull("the batch was handed over but never finished");
+        again!.Tables.SelectMany(t => t.Rows)
+              .Should().Contain(r => (string?)r.After!["name"] == "Never finished");
+    }
+
+    /// <summary>
     /// A checkpoint is an opaque string, so a position saved against SQL Server ("42") is
     /// syntactically a valid <see cref="Checkpoint"/> and only this provider can tell it is
     /// nonsense. Failing is the only safe answer: silently starting from the beginning would
