@@ -9,6 +9,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.0] — 2026-12-29
+
 ### Fixed
 - **Changes could be lost before the first batch was handled.** The hosted service stored
   nothing until then, so a restart, or a fault and reconnect, began from a later "now" and
@@ -158,7 +160,8 @@ First release.
 - Delivery is **at-least-once**. Handlers must be idempotent. Exactly-once is not
   achievable across these mechanisms, and claiming it would be untrue.
 
-[Unreleased]: https://github.com/rahibkhan44/DbSignal/compare/v1.0.2...HEAD
+[Unreleased]: https://github.com/rahibkhan44/DbSignal/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/rahibkhan44/DbSignal/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/rahibkhan44/DbSignal/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/rahibkhan44/DbSignal/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/rahibkhan44/DbSignal/compare/v0.2.0...v1.0.0
