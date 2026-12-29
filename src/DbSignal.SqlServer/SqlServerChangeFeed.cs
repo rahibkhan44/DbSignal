@@ -26,7 +26,7 @@ namespace DbSignal.SqlServer;
 /// checks and fails with a clear message rather than returning an empty stream forever.
 /// </para>
 /// </remarks>
-public sealed class SqlServerChangeFeed : IChangeFeed
+public sealed class SqlServerChangeFeed : IPositionedChangeFeed
 {
     private readonly string _connectionString;
     private readonly IReadOnlyList<WatchedTable> _tables;
@@ -85,6 +85,20 @@ public sealed class SqlServerChangeFeed : IChangeFeed
         SurvivesDowntime: true,
         FiltersOwnWrites: false,
         RequiresProvisioning: true);
+
+    /// <inheritdoc />
+    public async Task<Checkpoint> GetCurrentPositionAsync(CancellationToken ct = default)
+    {
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync(ct).ConfigureAwait(false);
+
+        // Without Change Tracking the version reads as null, which would be stored as 0 and
+        // later look like a real position.
+        await AssertProvisionedAsync(connection, ct).ConfigureAwait(false);
+
+        var version = await GetCurrentVersionAsync(connection, ct).ConfigureAwait(false);
+        return new Checkpoint(version.ToString(CultureInfo.InvariantCulture));
+    }
 
     /// <inheritdoc />
     public async IAsyncEnumerable<ChangeBatch> ReadAsync(

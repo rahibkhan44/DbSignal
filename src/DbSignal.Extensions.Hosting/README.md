@@ -35,6 +35,8 @@ bookkeeping.
   a scoped `DbContext` behaves exactly as it does in a web request.
 - **Saves the checkpoint after handlers succeed**, never before. That ordering is what makes
   at-least-once true: a crash mid-handler replays the batch instead of skipping it.
+- **Saves the starting position before the first read**, so a restart before any batch was
+  handled goes back to where it started instead of skipping to a later "now".
 - **Retries with exponential backoff** when the feed faults, capped, so a database coming
   back up is not hit by every workstation at once.
 - **Handles retention expiry** — on `ResyncRequiredException` it logs a warning telling you
@@ -70,7 +72,19 @@ provider advances its own cursor as it yields, so the next batch off the feed co
 happened afterwards. Reading on and then saving that later position would carry the checkpoint
 over changes no handler ever accepted, and no restart could reach them again.
 
+## When you need your own checkpoint store
+
 Checkpoints are kept in memory unless you supply a store with `UseCheckpointStore<T>()`.
+
+- **In memory** covers a feed that faults and reconnects while the application keeps running.
+  When the application stops, the position is gone, and the next start is from `StartAt`.
+- **Your own store** is needed if changes made while the application is stopped, or a batch
+  that was still failing when it stopped, must be delivered after a restart.
+
+This only helps providers that can resume: SQL Server and PostgreSQL, not SQLite. If you wrote
+your own durable feed, implement `IPositionedChangeFeed` too, or changes made before the first
+handled batch are not protected.
+
 Deliberately not a file by default: writing checkpoints somewhere you did not choose shows up
 months later as a stale resume nobody can explain.
 

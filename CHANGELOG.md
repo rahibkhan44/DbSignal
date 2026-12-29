@@ -9,6 +9,32 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- **Changes could be lost before the first batch was handled.** The hosted service stored
+  nothing until then, so a restart, or a fault and reconnect, began from a later "now" and
+  skipped everything in between. The same could happen after a resync. It now saves its
+  starting position before the first read. ([#1](https://github.com/rahibkhan44/DbSignal/issues/1))
+- **PostgreSQL: a batch could be lost if the application stopped while handling it.** The feed
+  confirmed each batch to the server before the handler had finished, and a replication slot
+  never resends what it has confirmed, even when the checkpoint is older. It now confirms a
+  batch only when the consumer asks for the next one.
+- An error while saving the position after a resync no longer stops the hosted service. It is
+  logged and tried again.
+
+### Added
+- `IPositionedChangeFeed`, an optional interface for feeds that can report their current
+  position. The SQL Server and PostgreSQL feeds implement it. A durable feed of your own keeps
+  working without it, but changes made before its first handled batch are not protected.
+- A conformance test for it, which every durable provider must pass.
+
+### Behaviour to know about
+- A checkpoint store now receives a value at startup, before any batch is handled.
+- SQL Server: if no watched table changes for longer than the retention period and the
+  application then restarts, it now logs the resync warning. Before, it silently started from
+  "now".
+
+The approach of recording the starting position first was suggested by OBSIDIAN Studio.
+
 ## [1.0.2] — 2026-08-27
 
 ### Added
